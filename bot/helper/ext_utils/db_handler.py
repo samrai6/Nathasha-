@@ -59,7 +59,16 @@ class DbManger:
             if key not in ("FS_SOURCE_CHANNEL", "FS_DUMP_CHANNELS", "LEECH_ENABLED")
         }
         await self.__db.settings.config.update_one(
-            {"_id": bot_id}, {"$set": persisted_config}, upsert=True
+            {"_id": bot_id},
+            {
+                "$set": persisted_config,
+                "$unset": {
+                    "FS_SOURCE_CHANNEL": "",
+                    "FS_DUMP_CHANNELS": "",
+                    "LEECH_ENABLED": "",
+                },
+            },
+            upsert=True,
         )
         # Save Aria2c options
         if await self.__db.settings.aria2c.find_one({"_id": bot_id}) is None:
@@ -166,11 +175,10 @@ class DbManger:
     async def update_user_data(self, user_id):
         if self.__err:
             return
-        data = user_data[user_id]
-        if data.get("thumb"):
-            del data["thumb"]
-        if data.get("rclone"):
-            del data["rclone"]
+        # Persist a copy so local thumbnail/rclone paths remain available in memory.
+        data = dict(user_data[user_id])
+        data.pop("thumb", None)
+        data.pop("rclone", None)
         await self.__db.users[bot_id].replace_one({"_id": user_id}, data, upsert=True)
         self.__conn.close
 
