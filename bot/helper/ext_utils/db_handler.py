@@ -88,12 +88,14 @@ class DbManger:
                         await f.write(row["rclone"])
                     row["rclone"] = rclone_path
                 user_data[uid] = row
-            await migrate_legacy_thumbnails(
-                self.__db.users[bot_id],
-                self.__db.thumbnails[bot_id],
-            )
-            await restore_thumbnails(self.__db.thumbnails[bot_id], user_data)
             LOGGER.info("Users data has been imported from Database")
+        # Migrate old embedded thumbnails, then restore all thumbnails from their
+        # dedicated collection even when the legacy users collection is empty.
+        await migrate_legacy_thumbnails(
+            self.__db.users[bot_id],
+            self.__db.thumbnails[bot_id],
+        )
+        await restore_thumbnails(self.__db.thumbnails[bot_id], user_data)
         # Rss Data
         if await self.__db.rss[bot_id].find_one():
             # return a dict ==> {_id, title: {link, last_feed, last_name, inf, exf, command, paused}
