@@ -38,7 +38,14 @@ class DbManger:
     async def db_load(self):
         if self.__err:
             return
-        # Save bot settings
+        # Restore owner-managed settings before saving the current deployment
+        # config. This prevents redeploys from overwriting PM-managed FS settings.
+        saved_config = await self.__db.settings.config.find_one({"_id": bot_id}) or {}
+        for key in ("FS_SOURCE_CHANNEL", "FS_DUMP_CHANNELS", "LEECH_ENABLED"):
+            if key in saved_config:
+                config_dict[key] = saved_config[key]
+
+        # Save bot settings after restoring persistent values.
         await self.__db.settings.config.update_one(
             {"_id": bot_id}, {"$set": config_dict}, upsert=True
         )
