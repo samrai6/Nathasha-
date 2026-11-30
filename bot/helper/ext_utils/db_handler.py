@@ -5,6 +5,13 @@ from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo.errors import PyMongoError
 from dotenv import dotenv_values
 
+from bot.helper.ext_utils.db_settings import load_bot_settings, save_bot_settings
+from bot.helper.ext_utils.db_thumbnail import (
+    migrate_legacy_thumbnails,
+    restore_thumbnails,
+    save_thumbnail,
+)
+
 from bot import (
     DATABASE_URL,
     user_data,
@@ -38,24 +45,21 @@ class DbManger:
     async def db_load(self):
         if self.__err:
             return
-        # Restore owner-managed settings before saving the current deployment
-        # config. This prevents redeploys from overwriting PM-managed FS settings.
-        saved_config = await self.__db.settings.config.find_one({"_id": bot_id}) or {}
-        default_dump_channels = [{"id":-1002638576408,"title":"Dump Channel 1"},{"id":-1002768484256,"title":"Dump Channel 2"},{"id":-1002327754723,"title":"Dump Channel 3"},{"id":-1001987788841,"title":"Dump Channel 4"},{"id":-1003294686985,"title":"Dump Channel 5"},{"id":-1003168185513,"title":"Dump Channel 6"},{"id":-1002850867487,"title":"Dump Channel 7"}]
-        saved_dump_channels = saved_config.get("FS_DUMP_CHANNELS", [])
-        # Keep repository defaults while preserving any extra channels added from PM.
-        merged_dump_channels = {item["id"]: item for item in default_dump_channels}
-        for item in saved_dump_channels:
-            merged_dump_channels[int(item["id"])] = item
-        config_dict["FS_DUMP_CHANNELS"] = list(merged_dump_channels.values())
+        # Load PM-managed settings from their dedicated MongoDB collection.
+        bot_settings = await load_bot_settings(
+            self.__db.settings.bot_settings,
+            self.__db.settings.config,
+            bot_id,
+        )
+        config_dict.update(bot_settings)
 
-        for key in ("FS_SOURCE_CHANNEL", "LEECH_ENABLED"):
-            if key in saved_config:
-                config_dict[key] = saved_config[key]
-
-        # Save bot settings after restoring persistent values.
+        # Keep deployment/environment config separate from PM-managed bot settings.
+        persisted_config = {
+            key: value for key, value in config_dict.items()
+            if key not in ("FS_SOURCE_CHANNEL", "FS_DUMP_CHANNELS", "LEECH_ENABLED")
+        }
         await self.__db.settings.config.update_one(
-            {"_id": bot_id}, {"$set": config_dict}, upsert=True
+            {"_id": bot_id}, {"$set": persisted_config}, upsert=True
         )
         # Save Aria2c options
         if await self.__db.settings.aria2c.find_one({"_id": bot_id}) is None:
@@ -74,14 +78,9 @@ class DbManger:
             async for row in rows:
                 uid = row["_id"]
                 del row["_id"]
-                thumb_path = f"Thumbnails/{uid}.jpg"
                 rclone_path = f"rclone/{uid}.conf"
-                if row.get("thumb"):
-                    if not await aiopath.exists("Thumbnails"):
-                        await makedirs("Thumbnails")
-                    async with aiopen(thumb_path, "wb+") as f:
-                        await f.write(row["thumb"])
-                    row["thumb"] = thumb_path
+                # Thumbnail bytes are migrated/restored from the dedicated collection.
+                row.pop("thumb", None)
                 if row.get("rclone"):
                     if not await aiopath.exists("rclone"):
                         await makedirs("rclone")
@@ -89,6 +88,11 @@ class DbManger:
                         await f.write(row["rclone"])
                     row["rclone"] = rclone_path
                 user_data[uid] = row
+            await migrate_legacy_thumbnails(
+                self.__db.users[bot_id],
+                self.__db.thumbnails[bot_id],
+            )
+            await restore_thumbnails(self.__db.thumbnails[bot_id], user_data)
             LOGGER.info("Users data has been imported from Database")
         # Rss Data
         if await self.__db.rss[bot_id].find_one():
@@ -116,6 +120,12 @@ class DbManger:
         await self.__db.settings.config.update_one(
             {"_id": bot_id}, {"$set": dict_}, upsert=True
         )
+        self.__conn.close
+
+    async def update_bot_settings(self, dict_):
+        if self.__err:
+            return
+        await save_bot_settings(self.__db.settings.bot_settings, bot_id, dict_)
         self.__conn.close
 
     async def update_aria2(self, key, value):
@@ -164,6 +174,10 @@ class DbManger:
 
     async def update_user_doc(self, user_id, key, path=""):
         if self.__err:
+            return
+        if key == "thumb":
+            await save_thumbnail(self.__db.thumbnails[bot_id], user_id, path or None)
+            self.__conn.close
             return
         if path:
             async with aiopen(path, "rb+") as doc:
