@@ -89,6 +89,7 @@ from .modules import (
     broadcast,
     category_select,
     fs,
+    auto_channel_leech,
 )
 
 
