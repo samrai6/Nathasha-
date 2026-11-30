@@ -45,6 +45,10 @@ async def auto_channel_leech(client, message):
             text=f"/leech -ud {DUMP_CHANNEL_ID}",
             disable_notification=True,
         )
+        # Pyrogram's returned Message may not retain its originating client
+        # in this synthetic command flow. WZML-X status helpers call
+        # message.reply()/reply_text(), which require this private reference.
+        task_message._client = client
         task_message.from_user = await client.get_users(OWNER_ID)
         task_message.reply_to_message = message
         task_message.reply_to_message_id = message.id
