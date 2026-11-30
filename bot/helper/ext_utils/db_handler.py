@@ -41,7 +41,15 @@ class DbManger:
         # Restore owner-managed settings before saving the current deployment
         # config. This prevents redeploys from overwriting PM-managed FS settings.
         saved_config = await self.__db.settings.config.find_one({"_id": bot_id}) or {}
-        for key in ("FS_SOURCE_CHANNEL", "FS_DUMP_CHANNELS", "LEECH_ENABLED"):
+        default_dump_channels = [{"id":-1002638576408,"title":"Dump Channel 1"},{"id":-1002768484256,"title":"Dump Channel 2"},{"id":-1002327754723,"title":"Dump Channel 3"},{"id":-1001987788841,"title":"Dump Channel 4"},{"id":-1003294686985,"title":"Dump Channel 5"},{"id":-1003168185513,"title":"Dump Channel 6"},{"id":-1002850867487,"title":"Dump Channel 7"}]
+        saved_dump_channels = saved_config.get("FS_DUMP_CHANNELS", [])
+        # Keep repository defaults while preserving any extra channels added from PM.
+        merged_dump_channels = {item["id"]: item for item in default_dump_channels}
+        for item in saved_dump_channels:
+            merged_dump_channels[int(item["id"])] = item
+        config_dict["FS_DUMP_CHANNELS"] = list(merged_dump_channels.values())
+
+        for key in ("FS_SOURCE_CHANNEL", "LEECH_ENABLED"):
             if key in saved_config:
                 config_dict[key] = saved_config[key]
 
