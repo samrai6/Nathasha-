@@ -1,5 +1,3 @@
-from copy import copy
-
 from pyrogram.filters import channel, create, incoming
 from pyrogram.handlers import MessageHandler
 
@@ -25,7 +23,8 @@ async def auto_channel_leech(client, message):
     if message.from_user and message.from_user.id == bot.me.id:
         return
 
-    if message.id in _processing_messages:
+    key = (message.chat.id, message.id)
+    if key in _processing_messages:
         return
 
     file_size = media.file_size or 0
@@ -36,27 +35,31 @@ async def auto_channel_leech(client, message):
         )
         return
 
-    _processing_messages.add(message.id)
+    _processing_messages.add(key)
     try:
-        # Reuse the real WZML-X leech pipeline. The synthetic command keeps
-        # the original channel post as its replied media and directs output
-        # to the configured dump channel.
-        task_message = copy(message)
+        # Use a real bot-sent PM message as the command/status message.
+        # A shallow copy of a channel Message has no Pyrogram _client, so
+        # reply_text()/reply() and the normal status-message flow will fail.
+        task_message = await client.send_message(
+            chat_id=OWNER_ID,
+            text=f"/leech -ud {DUMP_CHANNEL_ID}",
+            disable_notification=True,
+        )
         task_message.from_user = await client.get_users(OWNER_ID)
-        task_message.text = f"/leech -ud {DUMP_CHANNEL_ID}"
         task_message.reply_to_message = message
         task_message.reply_to_message_id = message.id
 
+        # leech() schedules WZML-X's normal mirror/leech task.
         await leech(client, task_message)
         LOGGER.info(
-            f"[AUTO-LEECH] Leech pipeline started | "
+            f"[AUTO-LEECH] Leech pipeline queued | "
             f"source_message={message.id} | dump={DUMP_CHANNEL_ID} | "
             f"size={file_size}"
         )
     except Exception:
-        _processing_messages.discard(message.id)
+        _processing_messages.discard(key)
         LOGGER.exception(
-            f"[AUTO-LEECH] Failed to start leech | source_message={message.id}"
+            f"[AUTO-LEECH] Failed to queue leech | source_message={message.id}"
         )
 
 
