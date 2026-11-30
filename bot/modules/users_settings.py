@@ -1297,16 +1297,24 @@ async def edit_user_settings(client, query):
         handler_dict[user_id] = False
         if data[3] == "n":
             return await update_user_settings(query)
-        if await aiopath.exists(thumb_path):
-            await aioremove(thumb_path)
+        # Keep the user's custom thumbnail and leech caption when resetting
+        # the other settings. These preferences should survive resets/redeploys.
+        saved_caption = user_dict.get("lcaption")
+        has_saved_caption = "lcaption" in user_dict
+        saved_thumb = thumb_path if user_dict.get("thumb") and await aiopath.exists(thumb_path) else None
         if await aiopath.exists(rclone_path):
             await aioremove(rclone_path)
         await query.answer()
         update_user_ldata(user_id, None, None)
+        if has_saved_caption:
+            update_user_ldata(user_id, "lcaption", saved_caption)
+        if saved_thumb:
+            update_user_ldata(user_id, "thumb", saved_thumb)
         await update_user_settings(query)
         if DATABASE_URL:
             await DbManger().update_user_data(user_id)
-            await DbManger().update_user_doc(user_id, "thumb")
+            if saved_thumb:
+                await DbManger().update_user_doc(user_id, "thumb", saved_thumb)
             await DbManger().update_user_doc(user_id, "rclone")
     elif data[2] == "user_del":
         user_id = int(data[3])
