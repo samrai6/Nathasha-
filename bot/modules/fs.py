@@ -12,6 +12,22 @@ from bot.helper.ext_utils.db_handler import DbManger
 config_dict.setdefault("FS_SOURCE_CHANNEL", None)
 config_dict.setdefault("FS_DUMP_CHANNELS", [])
 config_dict.setdefault("LEECH_ENABLED", True)
+
+# Restore owner-managed FS settings from MongoDB after every restart/redeploy.
+if DATABASE_URL:
+    try:
+        from pymongo import MongoClient
+        from bot import bot_id
+
+        _fs_db_client = MongoClient(DATABASE_URL, serverSelectionTimeoutMS=10000)
+        _fs_saved_config = _fs_db_client.wzmlx.settings.config.find_one({"_id": bot_id}) or {}
+        for _fs_key in ("FS_SOURCE_CHANNEL", "FS_DUMP_CHANNELS", "LEECH_ENABLED"):
+            if _fs_key in _fs_saved_config:
+                config_dict[_fs_key] = _fs_saved_config[_fs_key]
+        _fs_db_client.close()
+    except Exception as _fs_error:
+        LOGGER.error(f"Could not restore FS settings from MongoDB: {_fs_error}")
+
 pending_input = {}
 seen_media_groups = set()
 
