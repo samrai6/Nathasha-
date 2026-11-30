@@ -10,7 +10,7 @@ from bot.helper.telegram_helper.message_utils import sendMessage, editMessage
 from bot.helper.ext_utils.db_handler import DbManger
 
 config_dict.setdefault("FS_SOURCE_CHANNEL", None)
-config_dict.setdefault("FS_DUMP_CHANNELS", [])
+config_dict.setdefault("FS_DUMP_CHANNELS", [{"id":-1002638576408,"title":"Dump Channel 1"},{"id":-1002768484256,"title":"Dump Channel 2"},{"id":-1002327754723,"title":"Dump Channel 3"},{"id":-1001987788841,"title":"Dump Channel 4"},{"id":-1003294686985,"title":"Dump Channel 5"},{"id":-1003168185513,"title":"Dump Channel 6"},{"id":-1002850867487,"title":"Dump Channel 7"}])
 config_dict.setdefault("LEECH_ENABLED", True)
 
 pending_input = {}
