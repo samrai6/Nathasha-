@@ -4,7 +4,6 @@ aioshutil
 anytree==2.8.0
 apscheduler
 aria2p
-asyncio
 beautifulsoup4
 brotli
 cinemagoer
@@ -31,7 +30,7 @@ psutil
 pybase64
 pycountry
 pymongo
-pyrofork==2.2.11
+pyrofork==2.3.69
 python-dotenv
 python-magic
 qbittorrent-api
@@ -39,9 +38,10 @@ requests
 speedtest-cli
 telegraph
 tenacity
+tzlocal
 tgcrypto
 uv
-uvloop==0.21.0
+uvloop==0.23.0
 xattr
 yt-dlp[default,curl-cffi]
 yt-dlp-ejs
