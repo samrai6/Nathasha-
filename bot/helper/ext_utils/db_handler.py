@@ -201,8 +201,11 @@ class DbManger:
 
     async def get_pm_uids(self):
         if self.__err:
-            return
-        return [doc["_id"] async for doc in self.__db.pm_users[bot_id].find({})]
+            return []
+        try:
+            return [doc["_id"] async for doc in self.__db.pm_users[bot_id].find({})]
+        finally:
+            self.__conn.close()
 
     async def update_pm_users(self, user_id):
         if self.__err:
