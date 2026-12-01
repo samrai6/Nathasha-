@@ -8,7 +8,7 @@ def get_version() -> str:
     """
     MAJOR = "3"
     MINOR = "1"
-    PATCH = "0"
+    PATCH = "11"
     STATE = "x"
     return f"v{MAJOR}.{MINOR}.{PATCH}-{STATE}"
 
