@@ -163,11 +163,12 @@ class DbManger:
                 pf_bin = await pf.read()
         else:
             pf_bin = ""
-        path = path.replace(".", "__")
+        original_path = path
+        storage_key = original_path.replace(".", "__")
         await self.__db.settings.files.update_one(
-            {"_id": bot_id}, {"$set": {path: pf_bin}}, upsert=True
+            {"_id": bot_id}, {"$set": {storage_key: pf_bin}}, upsert=True
         )
-        if path == "config.env":
+        if original_path == "config.env":
             await self.update_deploy_config()
         else:
             self.__conn.close()
