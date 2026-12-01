@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 from aiofiles.os import path as aiopath, makedirs
 from aiofiles import open as aiopen
-from motor.motor_asyncio import AsyncIOMotorClient
+from pymongo import AsyncMongoClient
 from pymongo.errors import PyMongoError
 from dotenv import dotenv_values
 
@@ -34,7 +34,7 @@ class DbManger:
 
     def __connect(self):
         try:
-            self.__conn = AsyncIOMotorClient(DATABASE_URL)
+            self.__conn = AsyncMongoClient(DATABASE_URL)
             self.__db = (
                 self.__conn.wzmlx
             )  # New Section for not conflicting with mltb section !!
@@ -114,7 +114,7 @@ class DbManger:
                 del row["_id"]
                 rss_dict[user_id] = row
             LOGGER.info("Rss data has been imported from Database.")
-        self.__conn.close()
+        await self.__conn.close()
 
     async def update_deploy_config(self):
         if self.__err:
@@ -123,7 +123,7 @@ class DbManger:
         await self.__db.settings.deployConfig.replace_one(
             {"_id": bot_id}, current_config, upsert=True
         )
-        self.__conn.close()
+        await self.__conn.close()
 
     async def update_config(self, dict_):
         if self.__err:
@@ -131,13 +131,13 @@ class DbManger:
         await self.__db.settings.config.update_one(
             {"_id": bot_id}, {"$set": dict_}, upsert=True
         )
-        self.__conn.close()
+        await self.__conn.close()
 
     async def update_bot_settings(self, dict_):
         if self.__err:
             return
         await save_bot_settings(self.__db.settings.bot_settings, bot_id, dict_)
-        self.__conn.close()
+        await self.__conn.close()
 
     async def update_aria2(self, key, value):
         if self.__err:
@@ -145,7 +145,7 @@ class DbManger:
         await self.__db.settings.aria2c.update_one(
             {"_id": bot_id}, {"$set": {key: value}}, upsert=True
         )
-        self.__conn.close()
+        await self.__conn.close()
 
     async def update_qbittorrent(self, key, value):
         if self.__err:
@@ -153,7 +153,7 @@ class DbManger:
         await self.__db.settings.qbittorrent.update_one(
             {"_id": bot_id}, {"$set": {key: value}}, upsert=True
         )
-        self.__conn.close()
+        await self.__conn.close()
 
     async def update_private_file(self, path):
         if self.__err:
@@ -171,7 +171,7 @@ class DbManger:
         if original_path == "config.env":
             await self.update_deploy_config()
         else:
-            self.__conn.close()
+            await self.__conn.close()
 
     async def update_user_data(self, user_id):
         if self.__err:
@@ -181,14 +181,14 @@ class DbManger:
         data.pop("thumb", None)
         data.pop("rclone", None)
         await self.__db.users[bot_id].replace_one({"_id": user_id}, data, upsert=True)
-        self.__conn.close()
+        await self.__conn.close()
 
     async def update_user_doc(self, user_id, key, path=""):
         if self.__err:
             return
         if key == "thumb":
             await save_thumbnail(self.__db.thumbnails[bot_id], user_id, path or None)
-            self.__conn.close()
+            await self.__conn.close()
             return
         if path:
             async with aiopen(path, "rb+") as doc:
@@ -198,7 +198,7 @@ class DbManger:
         await self.__db.users[bot_id].update_one(
             {"_id": user_id}, {"$set": {key: doc_bin}}, upsert=True
         )
-        self.__conn.close()
+        await self.__conn.close()
 
     async def get_pm_uids(self):
         if self.__err:
@@ -206,7 +206,7 @@ class DbManger:
         try:
             return [doc["_id"] async for doc in self.__db.pm_users[bot_id].find({})]
         finally:
-            self.__conn.close()
+            await self.__conn.close()
 
     async def update_pm_users(self, user_id):
         if self.__err:
@@ -214,13 +214,13 @@ class DbManger:
         if not bool(await self.__db.pm_users[bot_id].find_one({"_id": user_id})):
             await self.__db.pm_users[bot_id].insert_one({"_id": user_id})
             LOGGER.info(f"New PM User Added : {user_id}")
-        self.__conn.close()
+        await self.__conn.close()
 
     async def rm_pm_user(self, user_id):
         if self.__err:
             return
         await self.__db.pm_users[bot_id].delete_one({"_id": user_id})
-        self.__conn.close()
+        await self.__conn.close()
 
     async def rss_update_all(self):
         if self.__err:
@@ -229,7 +229,7 @@ class DbManger:
             await self.__db.rss[bot_id].replace_one(
                 {"_id": user_id}, rss_dict[user_id], upsert=True
             )
-        self.__conn.close()
+        await self.__conn.close()
 
     async def rss_update(self, user_id):
         if self.__err:
@@ -237,13 +237,13 @@ class DbManger:
         await self.__db.rss[bot_id].replace_one(
             {"_id": user_id}, rss_dict[user_id], upsert=True
         )
-        self.__conn.close()
+        await self.__conn.close()
 
     async def rss_delete(self, user_id):
         if self.__err:
             return
         await self.__db.rss[bot_id].delete_one({"_id": user_id})
-        self.__conn.close()
+        await self.__conn.close()
 
     async def add_incomplete_task(self, cid, link, tag, msg_link, msg):
         if self.__err:
@@ -251,13 +251,13 @@ class DbManger:
         await self.__db.tasks[bot_id].insert_one(
             {"_id": link, "cid": cid, "tag": tag, "source": msg_link, "org_msg": msg}
         )
-        self.__conn.close()
+        await self.__conn.close()
 
     async def rm_complete_task(self, link):
         if self.__err:
             return
         await self.__db.tasks[bot_id].delete_one({"_id": link})
-        self.__conn.close()
+        await self.__conn.close()
 
     async def get_incomplete_tasks(self):
         notifier_dict = {}
@@ -281,14 +281,14 @@ class DbManger:
                         row["tag"]: [{row["_id"]: row["source"]}]
                     }
         await self.__db.tasks[bot_id].drop()
-        self.__conn.close()
+        await self.__conn.close()
         return notifier_dict  # return a dict ==> {cid: {tag: [{_id: source}, {_id, source}, ...]}}
 
     async def trunc_table(self, name):
         if self.__err:
             return
         await self.__db[name][bot_id].drop()
-        self.__conn.close()
+        await self.__conn.close()
 
 
 if DATABASE_URL:
