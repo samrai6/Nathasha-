@@ -546,6 +546,39 @@ async def log_check():
                 LOGGER.error(f"Not Connected Chat ID : {chat_id}, ERROR: {e}")
 
 
+async def invite_command(_, message):
+    """Create an invite link for a chat where the bot is an administrator."""
+    if not message.from_user or message.from_user.id != OWNER_ID:
+        return await message.reply_text("This command is for the bot owner only.")
+    if len(message.command) < 2:
+        return await message.reply_text("Usage: /invite -1001234567890")
+    try:
+        target_chat_id = int(message.command[1])
+    except (TypeError, ValueError):
+        return await message.reply_text(
+            "Please provide a valid chat ID. Example: /invite -1001234567890"
+        )
+    try:
+        member = await bot.get_chat_member(target_chat_id, bot.me.id)
+        if member.status not in (ChatMemberStatus.OWNER, ChatMemberStatus.ADMINISTRATOR):
+            return await message.reply_text(
+                "The bot is not an admin in that chat. Promote it to admin first."
+            )
+        invite = await bot.create_chat_invite_link(
+            chat_id=target_chat_id,
+            name="Nathasha invite",
+        )
+        await message.reply_text(
+            f"✅ Invite link created\\n\\n<code>{invite.invite_link}</code>",
+            disable_web_page_preview=True,
+        )
+    except Exception as e:
+        LOGGER.error(f"Invite link creation failed for chat {target_chat_id}: {e}")
+        await message.reply_text(
+            "Could not create the invite link. Check that the bot has the Invite Users permission."
+        )
+
+
 async def main():
     await gather(
         start_cleanup(),
@@ -566,7 +599,7 @@ async def main():
     bot.add_handler(
         MessageHandler(start, filters=command(BotCommands.StartCommand) & private)
     )
-    # Keep PM and channel reactions separate, exactly like Naruto09.
+    bot.add_handler(\n        MessageHandler(invite_command, filters=command("invite") & private)\n    )\n    # Keep PM and channel reactions separate, exactly like Naruto09.
     bot.add_handler(
         MessageHandler(random_private_reaction, filters=private & incoming), group=2
     )
