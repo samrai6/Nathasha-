@@ -1,9 +1,11 @@
 from re import search as re_search
 
-from pyrogram.filters import channel, create, incoming
-from pyrogram.handlers import MessageHandler
+from pyrogram.filters import channel, command, create, incoming, private
+from pyrogram.handlers import MessageHandler, CallbackQueryHandler
+from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 
-from bot import LOGGER, OWNER_ID, bot
+from bot import LOGGER, OWNER_ID, bot, config_dict
+from bot.helper.ext_utils.db_handler import DbManger
 from bot.modules.mirror_leech import leech
 
 
@@ -12,16 +14,70 @@ SOURCE_CHANNEL_ID = -1003756851123
 DUMP_CHANNEL_ID = -1002575745911
 MAX_FILE_SIZE = 2 * 1024 * 1024 * 1024  # Strictly below 2 GB for Telegram media.
 
+# Persisted in MongoDB through config_dict.
+AUTO_LEECH_KEY = "AUTO_CHANNEL_LEECH_ENABLED"
+auto_leech_enabled = config_dict.get(AUTO_LEECH_KEY, True)
+
 # Prevent duplicate processing during one bot runtime.
 _processing_messages = set()
+
+
+def _auto_leech_keyboard():
+    return InlineKeyboardMarkup(
+        [[
+            InlineKeyboardButton("🟢 ON", callback_data="auto_leech_on"),
+            InlineKeyboardButton("🔴 OFF", callback_data="auto_leech_off"),
+        ]]
+    )
+
+
+async def _set_auto_leech(enabled):
+    global auto_leech_enabled
+    auto_leech_enabled = enabled
+    config_dict[AUTO_LEECH_KEY] = enabled
+    await DbManger().update_config({AUTO_LEECH_KEY: enabled})
+
+
+async def auto_leech_control(_, message):
+    # /AOF explicitly turns Auto Leech OFF, then shows the ON/OFF controls.
+    await _set_auto_leech(False)
+    await message.reply_text(
+        "⚙️ <b>Auto Leech Settings</b>\n\n"
+        "Status: 🔴 <b>OFF</b>\n"
+        "Use the buttons below to enable or disable Auto Leech.",
+        reply_markup=_auto_leech_keyboard(),
+    )
+
+
+async def auto_leech_callback(_, query):
+    if query.from_user.id != OWNER_ID:
+        return await query.answer("Only the bot owner can change this setting.", show_alert=True)
+
+    if query.data == "auto_leech_on":
+        await _set_auto_leech(True)
+        status = "🟢 <b>ON</b>"
+        answer = "Auto Leech enabled"
+    elif query.data == "auto_leech_off":
+        await _set_auto_leech(False)
+        status = "🔴 <b>OFF</b>"
+        answer = "Auto Leech disabled"
+    else:
+        return await query.answer()
+
+    await query.answer(answer)
+    await query.message.edit_text(
+        "⚙️ <b>Auto Leech Settings</b>\n\n"
+        f"Status: {status}\n"
+        "Use the buttons below to change the setting.",
+        reply_markup=_auto_leech_keyboard(),
+    )
 
 
 def extract_gofile_url(message):
     text = message.text or message.caption or ""
     match = re_search(
-        r"https?://(?:www\.)?gofile\.io/d/[A-Za-z0-9]+[^\s]*",
+        r"https?://(?:www\\.)?gofile\\.io/d/[A-Za-z0-9]+[^\\s]*",
         text,
-        flags=0,
     )
     if not match:
         return None
@@ -29,6 +85,9 @@ def extract_gofile_url(message):
 
 
 async def auto_channel_leech(client, message):
+    if not auto_leech_enabled:
+        return
+
     media = message.video or message.document
     gofile_url = extract_gofile_url(message) if media is None else None
 
@@ -54,8 +113,7 @@ async def auto_channel_leech(client, message):
 
     _processing_messages.add(key)
     try:
-        # GoFile links are passed directly to WZML-X. Its existing
-        # direct_link_generator already resolves gofile.io share links.
+        # GoFile links are passed directly to WZML-X's existing resolver.
         command_text = (
             f"/leech -ud {DUMP_CHANNEL_ID} {gofile_url}"
             if gofile_url
@@ -67,11 +125,9 @@ async def auto_channel_leech(client, message):
             disable_notification=True,
         )
 
-        # WZML-X status helpers need a real client and an owner sender.
         task_message._client = client
         task_message.from_user = await client.get_users(OWNER_ID)
 
-        # For Telegram media, use the source message as the reply target.
         if media:
             task_message.reply_to_message = message
             task_message.reply_to_message_id = message.id
@@ -89,6 +145,22 @@ async def auto_channel_leech(client, message):
         )
 
 
+# Owner-only private command and inline controls.
+bot.add_handler(
+    MessageHandler(
+        auto_leech_control,
+        filters=command("AOF") & private & create(
+            lambda _, __, message: bool(message.from_user)
+            and message.from_user.id == OWNER_ID
+        ),
+    ),
+    group=0,
+)
+bot.add_handler(CallbackQueryHandler(auto_leech_callback, filters=create(
+    lambda _, __, query: query.data in ("auto_leech_on", "auto_leech_off")
+)), group=0)
+
+# Source channel listener.
 bot.add_handler(
     MessageHandler(
         auto_channel_leech,
