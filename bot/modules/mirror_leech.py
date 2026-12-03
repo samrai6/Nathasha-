@@ -136,7 +136,7 @@ async def _mirror_leech(
     # https://gofile.io/d/xxxxx
     if not link and len(text) > 1:
         for extra_line in text[1:]:
-            found_urls = re_findall(r"https?://[^\\s<>]+", extra_line)
+            found_urls = re_findall(r"https?://[^\s<>]+", extra_line)
             if found_urls:
                 link = found_urls[0].rstrip(".,!?;:)]}")
                 break
@@ -276,7 +276,7 @@ async def _mirror_leech(
         # When the command is sent as a reply, accept URLs from the replied
         # message text/caption or from its inline URL buttons.
         reply_text = reply_to.text or reply_to.caption or ""
-        urls = re_findall(r"https?://[^\\s<>]+", reply_text)
+        urls = re_findall(r"https?://[^\s<>]+", reply_text)
         urls = [url.rstrip(".,!?;:)]}") for url in urls]
 
         button_urls = []
