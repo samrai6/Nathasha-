@@ -656,10 +656,14 @@ async def main():
 
 
 async def stop_signals():
-    if user:
-        await gather(bot.stop(), user.stop())
-    else:
-        await bot.stop()
+    try:
+        if user:
+            await gather(bot.stop(), user.stop())
+        else:
+            await bot.stop()
+    finally:
+        if DATABASE_URL:
+            await DbManger.close()
 
 
 bot_run = bot.loop.run_until_complete
