@@ -35,7 +35,8 @@ async def _set_auto_leech(enabled):
     global auto_leech_enabled
     auto_leech_enabled = enabled
     config_dict[AUTO_LEECH_KEY] = enabled
-    if DATABASE_URL:\n        await DbManger().update_config({AUTO_LEECH_KEY: enabled})
+    if DATABASE_URL:
+        await DbManger().update_config({AUTO_LEECH_KEY: enabled})
 
 
 async def auto_leech_control(_, message):
