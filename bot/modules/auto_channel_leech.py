@@ -16,6 +16,8 @@ MAX_FILE_SIZE = 2 * 1024 * 1024 * 1024  # Strictly below 2 GB for Telegram media
 
 # Persisted in MongoDB through config_dict.
 AUTO_LEECH_KEY = "AUTO_CHANNEL_LEECH_ENABLED"
+# Start enabled unless the owner has previously saved an explicit OFF setting.
+config_dict.setdefault(AUTO_LEECH_KEY, True)
 auto_leech_enabled = config_dict.get(AUTO_LEECH_KEY, True)
 
 # Prevent duplicate processing during one bot runtime.
