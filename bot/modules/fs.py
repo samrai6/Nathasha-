@@ -35,7 +35,8 @@ def fs_menu_text():
         "<b>📂 Forward Settings</b>\n\n"
         f"<b>Source Channel:</b> {source_text}\n"
         f"<b>Dump Channels:</b> {len(dumps)}\n"
-        f"<b>Mirror / Clone / Leech:</b> {'ON ✅' if config_dict.get('LEECH_ENABLED', True) else 'OFF ❌'}"
+        f"<b>Mirror / Clone / Leech:</b> {'ON ✅' if config_dict.get('LEECH_ENABLED', True) else 'OFF ❌'}\n"
+        f"<b>Auto Channel Leech:</b> {'ON ✅' if config_dict.get('AUTO_CHANNEL_LEECH_ENABLED', True) else 'OFF ❌'}"
     )
 
 
@@ -47,6 +48,8 @@ def fs_menu():
     buttons.ibutton("➖ Remove Dump Channel", "fs remove")
     state = "ON ✅" if config_dict.get("LEECH_ENABLED", True) else "OFF ❌"
     buttons.ibutton(f"Mirror / Clone / Leech: {state}", "fs leech_toggle")
+    auto_state = "ON ✅" if config_dict.get("AUTO_CHANNEL_LEECH_ENABLED", True) else "OFF ❌"
+    buttons.ibutton(f"Auto Channel Leech: {auto_state}", "fs auto_leech_toggle")
     return buttons.build_menu(2)
 
 
@@ -74,6 +77,12 @@ async def fs_callback(_, query):
     elif action == "leech_toggle":
         config_dict["LEECH_ENABLED"] = not config_dict.get("LEECH_ENABLED", True)
         await save_fs_settings()
+        await editMessage(query.message, fs_menu_text(), fs_menu())
+    elif action == "auto_leech_toggle":
+        enabled = not config_dict.get("AUTO_CHANNEL_LEECH_ENABLED", True)
+        config_dict["AUTO_CHANNEL_LEECH_ENABLED"] = enabled
+        if DATABASE_URL:
+            await DbManger().update_config({"AUTO_CHANNEL_LEECH_ENABLED": enabled})
         await editMessage(query.message, fs_menu_text(), fs_menu())
     elif action == "view":
         dumps = config_dict.get("FS_DUMP_CHANNELS", [])
