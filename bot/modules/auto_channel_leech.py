@@ -168,16 +168,20 @@ async def auto_channel_leech(client, message):
 bot.add_handler(
     MessageHandler(
         auto_leech_control,
-        filters=command("AOF") & private & create(
-            lambda _, __, message: bool(message.from_user)
-            and message.from_user.id == OWNER_ID
+        filters=private & create(
+            lambda _, __, message: (
+                bool(message.from_user)
+                and message.from_user.id == OWNER_ID
+                and bool(message.text)
+                and message.text.split()[0].split("@")[0].lstrip("/").casefold() == "aof"
+            )
         ),
     ),
-    group=0,
+    group=-1,
 )
 bot.add_handler(CallbackQueryHandler(auto_leech_callback, filters=create(
     lambda _, __, query: query.data in ("auto_leech_on", "auto_leech_off")
-)), group=0)
+)), group=-1)
 
 # Source channel listener.
 bot.add_handler(
