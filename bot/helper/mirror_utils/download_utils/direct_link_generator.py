@@ -1342,11 +1342,27 @@ def gofile(url, auth):
             details["contents"].append(item)
 
         def __fetch_links(content_id, folder_path=""):
-            api_url = f"https://api.gofile.io/contents/{content_id}?wt={website_token}&cache=true"
+            # GoFile's current web API expects the listing pagination/sort
+            # parameters as well as the dynamically generated website token.
+            params = {
+                "contentFilter": "",
+                "page": 1,
+                "pageSize": 1000,
+                "sortField": "name",
+                "sortDirection": 1,
+                "wt": website_token,
+                "cache": "true",
+            }
             if password_hash:
-                api_url += f"&password={password_hash}"
+                params["password"] = password_hash
             try:
-                response = session.get(api_url, headers=headers, timeout=30)
+                response = session.get(
+                    f"https://api.gofile.io/contents/{content_id}",
+                    params=params,
+                    headers=headers,
+                    timeout=30,
+                )
+                response.raise_for_status()
                 payload = response.json()
             except Exception as e:
                 raise DirectDownloadLinkException(
@@ -1369,14 +1385,16 @@ def gofile(url, auth):
             if not details["title"]:
                 details["title"] = data.get("name") or content_id
 
-            children = data.get("children")
+            children = data.get("children") or data.get("childs")
             # A shared single file has no children object; its own link is the file.
-            if not children and data.get("type") == "file":
+            if data.get("type") == "file":
                 __add_file(data, folder_path)
                 return
             if not isinstance(children, dict) or not children:
                 raise DirectDownloadLinkException(
-                    "ERROR: GoFile returned no downloadable files for this share."
+                    "ERROR: GoFile API returned no file entries. "
+                    f"Share type={data.get('type', 'missing')}; "
+                    f"status={status}. Check GoFile access or API response."
                 )
 
             for child in children.values():
