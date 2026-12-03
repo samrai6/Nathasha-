@@ -80,43 +80,59 @@ async def auto_leech_callback(_, query):
 
 
 def extract_source_url(message):
-    """Extract a download URL from source post text, caption, or buttons."""
-    markup = getattr(message, "reply_markup", None)
+    """Extract URLs from Telegram text entities and URL-style inline buttons."""
     button_urls = []
+    markup = getattr(message, "reply_markup", None)
     for row in getattr(markup, "inline_keyboard", []) if markup else []:
         for button in row:
-            if getattr(button, "url", None):
-                label = (button.text or "").strip().casefold()
-                button_urls.append((label, button.url))
+            label = " ".join((getattr(button, "text", "") or "").casefold().split())
+            url = getattr(button, "url", None)
+            if not url:
+                login_url = getattr(button, "login_url", None)
+                web_app = getattr(button, "web_app", None)
+                url = (
+                    getattr(login_url, "url", None)
+                    or getattr(web_app, "url", None)
+                )
+            if url:
+                button_urls.append((label, url))
 
-    # Prefer Google Drive / download buttons over unrelated buttons.
-    preferred_labels = (
-        "google drive", "google drive link", "gdrive", "gdrive link",
-        "drive", "drive link", "download", "download link", "gofile",
+    preferred_words = (
+        "google drive", "gdrive", "drive link", "download", "gofile", "drive"
     )
-    for preferred in preferred_labels:
-        for label, url in button_urls:
-            normalized = " ".join(label.replace("_", " ").replace("-", " ").split())
-            if normalized == preferred:
-                return url
-    # If the button label contains a Drive/download keyword, prefer it even
-    # when the channel adds emojis or extra words to the label.
     for label, url in button_urls:
-        normalized = label.casefold()
-        if any(word in normalized for word in ("google drive", "gdrive", "drive link", "download")):
+        if any(word in label for word in preferred_words):
             return url
 
-    # Pass supported hosts to WZML-X's normal direct-link resolver.
+    # Telegram text_link entities store the target URL separately.
+    entities = list(getattr(message, "entities", None) or [])
+    entities += list(getattr(message, "caption_entities", None) or [])
+    for entity in entities:
+        if entity_url := getattr(entity, "url", None):
+            return entity_url
+
     text = message.text or message.caption or ""
     match = re_search(r"(?:https?|ftp)://[^\s<>]+", text)
     if match:
         return match.group(0).rstrip(".,!?;:)]}>")
 
-    # Some channels expose the only download URL as an inline button.
     if button_urls:
         return button_urls[0][1]
-    return None
 
+    # Callback-only buttons do not expose their target URL to channel listeners.
+    if markup:
+        button_info = [
+            (getattr(button, "text", ""),
+             bool(getattr(button, "callback_data", None)),
+             bool(getattr(button, "url", None)))
+            for row in getattr(markup, "inline_keyboard", [])
+            for button in row
+        ]
+        LOGGER.warning(
+            f"[AUTO-LEECH] Inline keyboard has no extractable URL | "
+            f"message={message.id} | buttons={button_info}"
+        )
+    return None
 
 async def auto_channel_leech(client, message):
     # Read config_dict at runtime because MongoDB settings load during startup.
