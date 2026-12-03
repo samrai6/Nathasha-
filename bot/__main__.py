@@ -609,8 +609,16 @@ async def main():
     bot.add_handler(
         MessageHandler(random_channel_reaction, filters=channel & incoming), group=2
     )
-    bot.add_handler(MessageHandler(photo_caption_reply, filters=photo & private), group=1)
-    bot.add_handler(MessageHandler(photo_link_reply, filters=text_filter & private), group=1)
+    # Handle the photo -> link flow before general PM/command handlers.
+    # The callbacks safely ignore messages when no photo is pending.
+    bot.add_handler(
+        MessageHandler(photo_caption_reply, filters=photo & private),
+        group=-1,
+    )
+    bot.add_handler(
+        MessageHandler(photo_link_reply, filters=text_filter & private),
+        group=-1,
+    )
     bot.add_handler(CallbackQueryHandler(token_callback, filters=regex(r"^pass")))
     bot.add_handler(
         MessageHandler(login, filters=command(BotCommands.LoginCommand) & private)
