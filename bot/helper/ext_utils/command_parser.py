@@ -14,9 +14,6 @@ _BOOL_OPTIONS = {
     "-j", "-join",
 }
 _OPTIONAL_VALUE_FLAGS = {"-d", "-seed", "-b", "-bulk"}
-_DUMP_OPTIONS = {"-ud", "-dump"}
-
-
 def parse_mirror_args(command_line, defaults):
     """Parse one /mirror or /leech command line into a fresh argument dict."""
     args = dict(defaults)
