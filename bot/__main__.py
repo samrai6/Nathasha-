@@ -599,7 +599,10 @@ async def main():
     bot.add_handler(
         MessageHandler(start, filters=command(BotCommands.StartCommand) & private)
     )
-    bot.add_handler(\n        MessageHandler(invite_command, filters=command("invite") & private)\n    )\n    # Keep PM and channel reactions separate, exactly like Naruto09.
+    bot.add_handler(
+        MessageHandler(invite_command, filters=command("invite") & private)
+    )
+    # Keep PM and channel reactions separate, exactly like Naruto09.
     bot.add_handler(
         MessageHandler(random_private_reaction, filters=private & incoming), group=2
     )
