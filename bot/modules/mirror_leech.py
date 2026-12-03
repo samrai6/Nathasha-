@@ -3,7 +3,7 @@ from pyrogram.filters import command, regex, create
 from html import escape
 from traceback import format_exc
 from base64 import b64encode
-from re import match as re_match
+from re import match as re_match, findall as re_findall
 from asyncio import sleep, wrap_future
 from aiofiles import open as aiopen
 from aiofiles.os import path as aiopath
@@ -262,8 +262,31 @@ async def _mirror_leech(
 
     decrypter = None
     if not link and (reply_to := message.reply_to_message):
-        if reply_to.text:
-            link = reply_to.text.split("\n", 1)[0].strip()
+        # When the command is sent as a reply, accept URLs from the replied
+        # message text/caption or from its inline URL buttons.
+        reply_text = reply_to.text or reply_to.caption or ""
+        urls = re_findall(r"https?://[^\\s<>]+", reply_text)
+        urls = [url.rstrip(".,!?;:)]}") for url in urls]
+
+        button_urls = []
+        markup = getattr(reply_to, "reply_markup", None)
+        for row in getattr(markup, "inline_keyboard", []) if markup else []:
+            for button in row:
+                if getattr(button, "url", None):
+                    button_urls.append(((button.text or "").strip().casefold(), button.url))
+
+        # Prefer the explicitly labelled Drive Link button, then any other
+        # URL button, and finally a URL written in the message text/caption.
+        drive_button = next(
+            (url for label, url in button_urls if label == "drive link"),
+            None,
+        )
+        if drive_button:
+            link = drive_button
+        elif button_urls:
+            link = button_urls[0][1]
+        elif urls:
+            link = urls[0]
     if link and is_telegram_link(link):
         try:
             reply_to, session = await get_tg_link_content(link, message.from_user.id)
