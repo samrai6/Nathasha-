@@ -645,7 +645,7 @@ async def qb_mirror(client, message):
 
 
 async def leech(client, message):
-    _mirror_leech(client, message, isLeech=True)
+    await _mirror_leech(client, message, isLeech=True)
 
 
 async def qb_leech(client, message):
