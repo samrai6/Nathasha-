@@ -97,7 +97,7 @@ def extract_source_url(message):
 
     # Pass supported hosts to WZML-X's normal direct-link resolver.
     text = message.text or message.caption or ""
-    match = re_search(r"(?:https?|ftp)://[^\\s<>]+", text)
+    match = re_search(r"(?:https?|ftp)://[^\s<>]+", text)
     if match:
         return match.group(0).rstrip(".,!?;:)]}>")
 
@@ -115,8 +115,7 @@ async def auto_channel_leech(client, message):
     media = message.video or message.document
     source_url = extract_source_url(message) if media is None else None
 
-    # Prefer the URL from the explicitly labelled Drive Link button.
-    # Otherwise retain support for GoFile links and native Telegram media.
+    # Process external download links and native Telegram media from the source.
     if media is None and not source_url:
         return
 
@@ -138,7 +137,7 @@ async def auto_channel_leech(client, message):
 
     _processing_messages.add(key)
     try:
-        # External URLs (Drive Link / GoFile) are passed to WZML-X's resolver.
+        # External URLs are passed to WZML-X's normal link resolver.
         command_text = (
             f"/leech -ud {DUMP_CHANNEL_ID} {source_url}"
             if source_url
