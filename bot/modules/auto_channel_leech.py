@@ -89,11 +89,22 @@ def extract_source_url(message):
                 label = (button.text or "").strip().casefold()
                 button_urls.append((label, button.url))
 
-    # Prefer labelled download buttons over unrelated buttons.
-    for preferred in ("drive link", "download", "download link", "gofile"):
+    # Prefer Google Drive / download buttons over unrelated buttons.
+    preferred_labels = (
+        "google drive", "google drive link", "gdrive", "gdrive link",
+        "drive", "drive link", "download", "download link", "gofile",
+    )
+    for preferred in preferred_labels:
         for label, url in button_urls:
-            if label == preferred:
+            normalized = " ".join(label.replace("_", " ").replace("-", " ").split())
+            if normalized == preferred:
                 return url
+    # If the button label contains a Drive/download keyword, prefer it even
+    # when the channel adds emojis or extra words to the label.
+    for label, url in button_urls:
+        normalized = label.casefold()
+        if any(word in normalized for word in ("google drive", "gdrive", "drive link", "download")):
+            return url
 
     # Pass supported hosts to WZML-X's normal direct-link resolver.
     text = message.text or message.caption or ""
