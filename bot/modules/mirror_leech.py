@@ -127,6 +127,22 @@ async def _mirror_leech(
     args = arg_parser(input_list[1:], arg_base)
     cmd = input_list[0].split("@")[0]
 
+    # -ud/-dump accepts a single dump chat ID or category. The generic
+    # argument parser otherwise swallows the following URL into the -ud value
+    # because negative Telegram chat IDs begin with "-".
+    dump_value = args["-ud"] or args["-dump"]
+    if dump_value:
+        dump_match = re_match(
+            r"^(-\\d+)\\s+(https?://\\S+)$",
+            dump_value.strip(),
+        )
+        if dump_match:
+            if args["-ud"]:
+                args["-ud"] = dump_match.group(1)
+            else:
+                args["-dump"] = dump_match.group(1)
+            args["link"] = dump_match.group(2).rstrip(".,!?;:)]}")
+
     multi = int(args["-i"]) if args["-i"].isdigit() else 0
 
     link = args["link"]
