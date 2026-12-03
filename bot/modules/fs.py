@@ -187,8 +187,17 @@ async def relay_source_post(client, message):
         LOGGER.error(f"Source-to-dump copy failed: {e}")
 
 
+# Register FS command in an earlier handler group so broad private-message
+# handlers registered by other modules cannot swallow /fs before it is reached.
+# Accept both the plain /fs command and the configured CMD_SUFFIX variant.
 bot.add_handler(
-    MessageHandler(fs_command, filters=command(BotCommands.FsCommand) & filters.private & filters.user(OWNER_ID))
+    MessageHandler(
+        fs_command,
+        filters=command(["fs", BotCommands.FsCommand])
+        & filters.private
+        & filters.user(OWNER_ID),
+    ),
+    group=-10,
 )
 bot.add_handler(
     CallbackQueryHandler(fs_callback, filters=regex(r"^fs ") & filters.user(OWNER_ID))
