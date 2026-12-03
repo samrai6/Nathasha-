@@ -85,7 +85,8 @@ def extract_gofile_url(message):
 
 
 async def auto_channel_leech(client, message):
-    if not auto_leech_enabled:
+    # Read config_dict at runtime because MongoDB settings load during startup.
+    if not config_dict.get(AUTO_LEECH_KEY, True):
         return
 
     media = message.video or message.document
