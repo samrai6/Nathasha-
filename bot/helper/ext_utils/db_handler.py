@@ -204,7 +204,7 @@ class DbManger:
             return
         if key == "thumb":
             await save_thumbnail(self.__db.thumbnails[bot_id], user_id, path or None)
-                return
+            return
         if path:
             async with aiopen(path, "rb+") as doc:
                 doc_bin = await doc.read()
