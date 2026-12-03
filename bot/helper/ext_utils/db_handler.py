@@ -3,7 +3,6 @@ from aiofiles.os import path as aiopath, makedirs
 from aiofiles import open as aiopen
 from pymongo import AsyncMongoClient
 from threading import Lock as ThreadLock
-from pymongo.errors import PyMongoError
 from dotenv import dotenv_values
 
 from bot.helper.ext_utils.db_settings import load_bot_settings, save_bot_settings
