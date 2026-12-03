@@ -13,6 +13,7 @@ _BOOL_OPTIONS = {
     "-s", "-select",
     "-j", "-join",
 }
+
 _OPTIONAL_VALUE_FLAGS = {"-d", "-seed", "-b", "-bulk"}
 def parse_mirror_args(command_line, defaults):
     """Parse one /mirror or /leech command line into a fresh argument dict."""
@@ -41,7 +42,9 @@ def parse_mirror_args(command_line, defaults):
         if token in _OPTIONAL_VALUE_FLAGS:
             value = tokens[index + 1] if index + 1 < len(tokens) else ""
             if token in {"-d", "-seed"}:
-                has_value = bool(fullmatch(r"\d+(?:\.\d+)?(?::\d+(?:\.\d+)?)?", value))
+                has_value = bool(
+                    fullmatch(r"\d+(?:\.\d+)?(?::\d+(?:\.\d+)?)?", value)
+                )
             else:
                 has_value = bool(fullmatch(r"\d*(?::\d*)?", value))
             if has_value:
