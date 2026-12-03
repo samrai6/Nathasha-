@@ -133,7 +133,7 @@ async def _mirror_leech(
     dump_value = args["-ud"] or args["-dump"]
     if dump_value:
         dump_match = re_match(
-            r"^(-\\d+)\\s+(https?://\\S+)$",
+            r"^(-\d+)\s+(https?://\S+)$",
             dump_value.strip(),
         )
         if dump_match:
