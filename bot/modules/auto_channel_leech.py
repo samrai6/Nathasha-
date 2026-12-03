@@ -85,16 +85,33 @@ def extract_gofile_url(message):
     return match.group(0).rstrip(".,!?;:)]}>")
 
 
+def extract_drive_button_url(message):
+    """Return the URL attached to the Drive Link inline button."""
+    markup = message.reply_markup
+    if not markup or not getattr(markup, "inline_keyboard", None):
+        return None
+
+    for row in markup.inline_keyboard:
+        for button in row:
+            label = (button.text or "").strip().casefold()
+            if label == "drive link" and button.url:
+                return button.url
+    return None
+
+
 async def auto_channel_leech(client, message):
     # Read config_dict at runtime because MongoDB settings load during startup.
     if not config_dict.get(AUTO_LEECH_KEY, True):
         return
 
     media = message.video or message.document
-    gofile_url = extract_gofile_url(message) if media is None else None
+    drive_url = extract_drive_button_url(message)
+    gofile_url = extract_gofile_url(message) if media is None and not drive_url else None
+    source_url = drive_url or gofile_url
 
-    # Ignore text-only messages unless they contain a GoFile share link.
-    if media is None and not gofile_url:
+    # Prefer the URL from the explicitly labelled Drive Link button.
+    # Otherwise retain support for GoFile links and native Telegram media.
+    if media is None and not source_url:
         return
 
     # Do not process files uploaded back by this bot; this prevents a loop.
@@ -115,10 +132,10 @@ async def auto_channel_leech(client, message):
 
     _processing_messages.add(key)
     try:
-        # GoFile links are passed directly to WZML-X's existing resolver.
+        # External URLs (Drive Link / GoFile) are passed to WZML-X's resolver.
         command_text = (
-            f"/leech -ud {DUMP_CHANNEL_ID} {gofile_url}"
-            if gofile_url
+            f"/leech -ud {DUMP_CHANNEL_ID} {source_url}"
+            if source_url
             else f"/leech -ud {DUMP_CHANNEL_ID}"
         )
         task_message = await client.send_message(
@@ -130,7 +147,7 @@ async def auto_channel_leech(client, message):
         task_message._client = client
         task_message.from_user = await client.get_users(OWNER_ID)
 
-        if media:
+        if media and not source_url:
             task_message.reply_to_message = message
             task_message.reply_to_message_id = message.id
 
@@ -138,7 +155,7 @@ async def auto_channel_leech(client, message):
         LOGGER.info(
             f"[AUTO-LEECH] Leech pipeline queued | "
             f"source_message={message.id} | dump={DUMP_CHANNEL_ID} | "
-            f"source={'GoFile' if gofile_url else 'Telegram'}"
+            f"source={'Drive button' if drive_url else 'GoFile' if gofile_url else 'Telegram'}"
         )
     except Exception:
         _processing_messages.discard(key)
