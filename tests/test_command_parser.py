@@ -26,6 +26,7 @@ def defaults():
         "-b": False,
         "-bulk": False,
         "-d": False,
+        "-z": False,
         "-seed": False,
     }
 
