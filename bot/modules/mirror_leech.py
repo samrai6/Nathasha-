@@ -130,6 +130,17 @@ async def _mirror_leech(
     multi = int(args["-i"]) if args["-i"].isdigit() else 0
 
     link = args["link"]
+    # Also accept the source URL on the next line below the command.
+    # Example:
+    # /leech -ud -1002575745911
+    # https://gofile.io/d/xxxxx
+    if not link and len(text) > 1:
+        for extra_line in text[1:]:
+            found_urls = re_findall(r"https?://[^\\s<>]+", extra_line)
+            if found_urls:
+                link = found_urls[0].rstrip(".,!?;:)]}")
+                break
+
     folder_name = args["-m"] or args["-sd"] or args["-samedir"]
     seed = args["-d"] or args["-seed"]
     join = args["-j"] or args["-join"]
