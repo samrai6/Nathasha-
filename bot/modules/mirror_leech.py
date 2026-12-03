@@ -29,7 +29,6 @@ from bot.helper.ext_utils.bot_utils import (
     sync_to_async,
     is_rclone_path,
     is_telegram_link,
-    arg_parser,
     fetch_user_tds,
     fetch_user_dumps,
     get_stats,
@@ -72,6 +71,7 @@ from bot.helper.ext_utils.help_messages import (
 )
 from bot.helper.ext_utils.bulk_links import extract_bulk_links
 from bot.modules.gen_pyro_sess import get_decrypt_key
+from bot.helper.ext_utils.command_parser import parse_mirror_args
 
 
 @new_task
@@ -124,24 +124,9 @@ async def _mirror_leech(
         "-thumb": "",
     }
 
-    args = arg_parser(input_list[1:], arg_base)
+    args = parse_mirror_args(text[0], arg_base)
     cmd = input_list[0].split("@")[0]
 
-    # -ud/-dump accepts a single dump chat ID or category. The generic
-    # argument parser otherwise swallows the following URL into the -ud value
-    # because negative Telegram chat IDs begin with "-".
-    dump_value = args["-ud"] or args["-dump"]
-    if dump_value:
-        dump_match = re_match(
-            r"^(-\d+)\s+(https?://\S+)$",
-            dump_value.strip(),
-        )
-        if dump_match:
-            if args["-ud"]:
-                args["-ud"] = dump_match.group(1)
-            else:
-                args["-dump"] = dump_match.group(1)
-            args["link"] = dump_match.group(2).rstrip(".,!?;:)]}")
 
     multi = int(args["-i"]) if args["-i"].isdigit() else 0
 
