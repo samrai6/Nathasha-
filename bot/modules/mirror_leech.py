@@ -2,6 +2,7 @@ from pyrogram.handlers import MessageHandler, CallbackQueryHandler
 from pyrogram.filters import command, regex, create
 from html import escape
 from traceback import format_exc
+from shlex import split as shlex_split
 from base64 import b64encode
 from re import match as re_match, findall as re_findall
 from asyncio import sleep, wrap_future
@@ -79,7 +80,7 @@ async def _mirror_leech(
     client, message, isQbit=False, isLeech=False, sameDir=None, bulk=[]
 ):
     text = message.text.split("\n")
-    input_list = text[0].split(" ")
+    input_list = shlex_split(text[0])
 
     arg_base = {
         "link": "",
