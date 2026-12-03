@@ -1,4 +1,5 @@
 from re import search as re_search
+from collections import OrderedDict
 
 from pyrogram.filters import channel, command, create, incoming, private
 from pyrogram.handlers import MessageHandler, CallbackQueryHandler
@@ -22,6 +23,8 @@ auto_leech_enabled = config_dict.get(AUTO_LEECH_KEY, True)
 
 # Prevent duplicate processing during one bot runtime.
 _processing_messages = set()
+_processed_messages = OrderedDict()
+MAX_PROCESSED_MESSAGES = 5000
 
 
 def _auto_leech_keyboard():
@@ -121,7 +124,7 @@ async def auto_channel_leech(client, message):
         return
 
     key = (message.chat.id, message.id)
-    if key in _processing_messages:
+    if key in _processing_messages or key in _processed_messages:
         return
 
     file_size = (media.file_size or 0) if media else 0
@@ -154,16 +157,21 @@ async def auto_channel_leech(client, message):
             task_message.reply_to_message_id = message.id
 
         await leech(client, task_message)
+        _processed_messages[key] = None
+        _processed_messages.move_to_end(key)
+        while len(_processed_messages) > MAX_PROCESSED_MESSAGES:
+            _processed_messages.popitem(last=False)
         LOGGER.info(
             f"[AUTO-LEECH] Leech pipeline queued | "
             f"source_message={message.id} | dump={DUMP_CHANNEL_ID} | "
             f"source={'Drive button' if drive_url else 'GoFile' if gofile_url else 'Telegram'}"
         )
     except Exception:
-        _processing_messages.discard(key)
         LOGGER.exception(
             f"[AUTO-LEECH] Failed to queue leech | source_message={message.id}"
         )
+    finally:
+        _processing_messages.discard(key)
 
 
 # Owner-only private command and inline controls.
