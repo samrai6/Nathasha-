@@ -76,7 +76,7 @@ async def auto_leech_callback(_, query):
 def extract_gofile_url(message):
     text = message.text or message.caption or ""
     match = re_search(
-        r"https?://(?:www\\.)?gofile\\.io/d/[A-Za-z0-9]+[^\\s]*",
+        r"https?://(?:www\.)?gofile\.io/d/[A-Za-z0-9]+[^\s]*",
         text,
     )
     if not match:
