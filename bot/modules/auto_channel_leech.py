@@ -4,7 +4,7 @@ from pyrogram.filters import channel, command, create, incoming, private
 from pyrogram.handlers import MessageHandler, CallbackQueryHandler
 from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 
-from bot import LOGGER, OWNER_ID, bot, config_dict
+from bot import LOGGER, OWNER_ID, bot, config_dict, DATABASE_URL
 from bot.helper.ext_utils.db_handler import DbManger
 from bot.modules.mirror_leech import leech
 
@@ -35,7 +35,7 @@ async def _set_auto_leech(enabled):
     global auto_leech_enabled
     auto_leech_enabled = enabled
     config_dict[AUTO_LEECH_KEY] = enabled
-    await DbManger().update_config({AUTO_LEECH_KEY: enabled})
+    if DATABASE_URL:\n        await DbManger().update_config({AUTO_LEECH_KEY: enabled})
 
 
 async def auto_leech_control(_, message):
