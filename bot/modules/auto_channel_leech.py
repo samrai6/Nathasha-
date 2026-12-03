@@ -79,28 +79,31 @@ async def auto_leech_callback(_, query):
     )
 
 
-def extract_gofile_url(message):
-    text = message.text or message.caption or ""
-    match = re_search(
-        r"https?://(?:www\.)?gofile\.io/d/[A-Za-z0-9]+[^\s]*",
-        text,
-    )
-    if not match:
-        return None
-    return match.group(0).rstrip(".,!?;:)]}>")
-
-
-def extract_drive_button_url(message):
-    """Return the URL attached to the Drive Link inline button."""
-    markup = message.reply_markup
-    if not markup or not getattr(markup, "inline_keyboard", None):
-        return None
-
-    for row in markup.inline_keyboard:
+def extract_source_url(message):
+    """Extract a download URL from source post text, caption, or buttons."""
+    markup = getattr(message, "reply_markup", None)
+    button_urls = []
+    for row in getattr(markup, "inline_keyboard", []) if markup else []:
         for button in row:
-            label = (button.text or "").strip().casefold()
-            if label == "drive link" and button.url:
-                return button.url
+            if getattr(button, "url", None):
+                label = (button.text or "").strip().casefold()
+                button_urls.append((label, button.url))
+
+    # Prefer labelled download buttons over unrelated buttons.
+    for preferred in ("drive link", "download", "download link", "gofile"):
+        for label, url in button_urls:
+            if label == preferred:
+                return url
+
+    # Pass supported hosts to WZML-X's normal direct-link resolver.
+    text = message.text or message.caption or ""
+    match = re_search(r"(?:https?|ftp)://[^\\s<>]+", text)
+    if match:
+        return match.group(0).rstrip(".,!?;:)]}>")
+
+    # Some channels expose the only download URL as an inline button.
+    if button_urls:
+        return button_urls[0][1]
     return None
 
 
@@ -110,9 +113,7 @@ async def auto_channel_leech(client, message):
         return
 
     media = message.video or message.document
-    drive_url = extract_drive_button_url(message)
-    gofile_url = extract_gofile_url(message) if media is None and not drive_url else None
-    source_url = drive_url or gofile_url
+    source_url = extract_source_url(message) if media is None else None
 
     # Prefer the URL from the explicitly labelled Drive Link button.
     # Otherwise retain support for GoFile links and native Telegram media.
@@ -164,7 +165,7 @@ async def auto_channel_leech(client, message):
         LOGGER.info(
             f"[AUTO-LEECH] Leech pipeline queued | "
             f"source_message={message.id} | dump={DUMP_CHANNEL_ID} | "
-            f"source={'Drive button' if drive_url else 'GoFile' if gofile_url else 'Telegram'}"
+            f"source={'external URL' if source_url else 'Telegram media'}"
         )
     except Exception:
         LOGGER.exception(
