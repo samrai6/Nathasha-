@@ -72,6 +72,8 @@ You can also select Drive Upload from Buttons if having more than 1 and this arg
 
 ➲ <b><i>Custom Dump Select:</i></b> -ud or -dump
 <code>/{cmd}</code> -ud <code>dump_name</code> or <code>@username</code> or <code>-100xxxxxx chat_id</code> or all
+<code>/leech -ud -1002575745911 https://gofile.io/d/7h821bRt</code>
+Negative Telegram chat IDs are accepted as the dump value; the URL after it remains the download link.
 You can also select Dump Chat from Buttons if having more than 1 and this arg not specified
 You -ud all for Uploading in all Dump Chats of yours
 Make Sure Bot is already Admin else it will not accept.

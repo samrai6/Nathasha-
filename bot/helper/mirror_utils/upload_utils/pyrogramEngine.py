@@ -14,7 +14,7 @@ from time import time
 from PIL import Image
 from pyrogram.types import InputMediaVideo, InputMediaDocument, InlineKeyboardMarkup
 from pyrogram.errors import FloodWait, RPCError, PeerIdInvalid, ChannelInvalid
-from asyncio import sleep
+from asyncio import sleep, create_task
 from tenacity import (
     retry,
     wait_exponential,
@@ -64,6 +64,25 @@ from bot.helper.ext_utils.leech_utils import (
 
 LOGGER = getLogger(__name__)
 getLogger("pyrogram").setLevel(ERROR)
+
+# Leech media copied to a user's private bot chat is temporary.
+PM_FILE_AUTO_DELETE_SECONDS = 24 * 60 * 60
+
+
+async def _delete_pm_file_later(message):
+    """Delete only the delivered PM media message after 24 hours."""
+    try:
+        await sleep(PM_FILE_AUTO_DELETE_SECONDS)
+        if message.chat and str(message.chat.type).lower().endswith("private"):
+            await deleteMessage(message)
+            LOGGER.info(
+                f"Auto-deleted PM file after 24h | chat={message.chat.id} | "
+                f"message={message.id}"
+            )
+    except Exception as error:
+        LOGGER.warning(
+            f"Could not auto-delete PM file {getattr(message, 'id', '?')}: {error}"
+        )
 
 
 class TgUploader:
@@ -173,6 +192,8 @@ class TgUploader:
                         else None
                     ),
                 )
+                if copied and str(copied.chat.type).lower().endswith("private"):
+                    create_task(_delete_pm_file_later(copied))
                 if copied and self.__has_buttons:
                     btn_markup = (
                         InlineKeyboardMarkup(BTN)

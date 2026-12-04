@@ -1,4 +1,5 @@
 from re import search as re_search
+from collections import OrderedDict
 
 from pyrogram.filters import channel, command, create, incoming, private
 from pyrogram.handlers import MessageHandler, CallbackQueryHandler
@@ -22,6 +23,8 @@ auto_leech_enabled = config_dict.get(AUTO_LEECH_KEY, True)
 
 # Prevent duplicate processing during one bot runtime.
 _processing_messages = set()
+_processed_messages = OrderedDict()
+MAX_PROCESSED_MESSAGES = 5000
 
 
 def _auto_leech_keyboard():
@@ -76,30 +79,60 @@ async def auto_leech_callback(_, query):
     )
 
 
-def extract_gofile_url(message):
-    text = message.text or message.caption or ""
-    match = re_search(
-        r"https?://(?:www\.)?gofile\.io/d/[A-Za-z0-9]+[^\s]*",
-        text,
-    )
-    if not match:
-        return None
-    return match.group(0).rstrip(".,!?;:)]}>")
-
-
-def extract_drive_button_url(message):
-    """Return the URL attached to the Drive Link inline button."""
-    markup = message.reply_markup
-    if not markup or not getattr(markup, "inline_keyboard", None):
-        return None
-
-    for row in markup.inline_keyboard:
+def extract_source_url(message):
+    """Extract URLs from Telegram text entities and URL-style inline buttons."""
+    button_urls = []
+    markup = getattr(message, "reply_markup", None)
+    for row in getattr(markup, "inline_keyboard", []) if markup else []:
         for button in row:
-            label = (button.text or "").strip().casefold()
-            if label == "drive link" and button.url:
-                return button.url
-    return None
+            label = " ".join((getattr(button, "text", "") or "").casefold().split())
+            url = getattr(button, "url", None)
+            if not url:
+                login_url = getattr(button, "login_url", None)
+                web_app = getattr(button, "web_app", None)
+                url = (
+                    getattr(login_url, "url", None)
+                    or getattr(web_app, "url", None)
+                )
+            if url:
+                button_urls.append((label, url))
 
+    preferred_words = (
+        "google drive", "gdrive", "drive link", "download", "gofile", "drive"
+    )
+    for label, url in button_urls:
+        if any(word in label for word in preferred_words):
+            return url
+
+    # Telegram text_link entities store the target URL separately.
+    entities = list(getattr(message, "entities", None) or [])
+    entities += list(getattr(message, "caption_entities", None) or [])
+    for entity in entities:
+        if entity_url := getattr(entity, "url", None):
+            return entity_url
+
+    text = message.text or message.caption or ""
+    match = re_search(r"(?:https?|ftp)://[^\s<>]+", text)
+    if match:
+        return match.group(0).rstrip(".,!?;:)]}>")
+
+    if button_urls:
+        return button_urls[0][1]
+
+    # Callback-only buttons do not expose their target URL to channel listeners.
+    if markup:
+        button_info = [
+            (getattr(button, "text", ""),
+             bool(getattr(button, "callback_data", None)),
+             bool(getattr(button, "url", None)))
+            for row in getattr(markup, "inline_keyboard", [])
+            for button in row
+        ]
+        LOGGER.warning(
+            f"[AUTO-LEECH] Inline keyboard has no extractable URL | "
+            f"message={message.id} | buttons={button_info}"
+        )
+    return None
 
 async def auto_channel_leech(client, message):
     # Read config_dict at runtime because MongoDB settings load during startup.
@@ -107,12 +140,9 @@ async def auto_channel_leech(client, message):
         return
 
     media = message.video or message.document
-    drive_url = extract_drive_button_url(message)
-    gofile_url = extract_gofile_url(message) if media is None and not drive_url else None
-    source_url = drive_url or gofile_url
+    source_url = extract_source_url(message) if media is None else None
 
-    # Prefer the URL from the explicitly labelled Drive Link button.
-    # Otherwise retain support for GoFile links and native Telegram media.
+    # Process external download links and native Telegram media from the source.
     if media is None and not source_url:
         return
 
@@ -121,7 +151,7 @@ async def auto_channel_leech(client, message):
         return
 
     key = (message.chat.id, message.id)
-    if key in _processing_messages:
+    if key in _processing_messages or key in _processed_messages:
         return
 
     file_size = (media.file_size or 0) if media else 0
@@ -134,7 +164,7 @@ async def auto_channel_leech(client, message):
 
     _processing_messages.add(key)
     try:
-        # External URLs (Drive Link / GoFile) are passed to WZML-X's resolver.
+        # External URLs are passed to WZML-X's normal link resolver.
         command_text = (
             f"/leech -ud {DUMP_CHANNEL_ID} {source_url}"
             if source_url
@@ -154,16 +184,21 @@ async def auto_channel_leech(client, message):
             task_message.reply_to_message_id = message.id
 
         await leech(client, task_message)
+        _processed_messages[key] = None
+        _processed_messages.move_to_end(key)
+        while len(_processed_messages) > MAX_PROCESSED_MESSAGES:
+            _processed_messages.popitem(last=False)
         LOGGER.info(
             f"[AUTO-LEECH] Leech pipeline queued | "
             f"source_message={message.id} | dump={DUMP_CHANNEL_ID} | "
-            f"source={'Drive button' if drive_url else 'GoFile' if gofile_url else 'Telegram'}"
+            f"source={'external URL' if source_url else 'Telegram media'}"
         )
     except Exception:
-        _processing_messages.discard(key)
         LOGGER.exception(
             f"[AUTO-LEECH] Failed to queue leech | source_message={message.id}"
         )
+    finally:
+        _processing_messages.discard(key)
 
 
 # Owner-only private command and inline controls.

@@ -5,8 +5,8 @@ from json import loads
 from os import path
 from uuid import uuid4
 from hashlib import sha256
-from time import sleep
-from re import findall, match, search
+from time import sleep, time
+from re import findall, match, search, sub
 
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
@@ -1252,12 +1252,36 @@ def terabox(url):
     return details
 
 
-def gofile(url, auth):
+def _gofile_salt():
+    """Fetch the current GoFile website-token salt."""
     try:
-        _password = sha256(auth[1].encode("utf-8")).hexdigest() if auth else ""
-        _id = url.split("/")[-1]
+        js = Session().get(
+            "https://gofile.io/js/wt.obf.js",
+            headers={"User-Agent": user_agent},
+            timeout=15,
+        ).text
+        js = sub(r"\\x([0-9a-f]{2})", lambda m: chr(int(m[1], 16)), js)
+        marker = js.index("generateWT")
+        salt = search(r"'([0-9a-f]{14})'", js[marker:])
+        if salt:
+            return salt[1]
+    except Exception:
+        LOGGER.warning("Could not refresh GoFile website-token salt; using fallback")
+    return "12af056dacea0b"
+
+
+def gofile(url, auth):
+    """Resolve a GoFile share URL to its real file links."""
+    try:
+        password = auth[1] if auth and len(auth) > 1 else ""
+        if "::" in url:
+            url, password = url.rsplit("::", 1)
+        password_hash = sha256(password.encode("utf-8")).hexdigest() if password else ""
+        _id = urlparse(url).path.rstrip("/").split("/")[-1]
+        if not _id:
+            raise ValueError("Missing GoFile share ID")
     except Exception as e:
-        raise DirectDownloadLinkException(f"ERROR: {e.__class__.__name__}")
+        raise DirectDownloadLinkException(f"ERROR: Invalid GoFile URL ({e})")
 
     def __get_token(session):
         headers = {
@@ -1266,85 +1290,129 @@ def gofile(url, auth):
             "Accept": "*/*",
             "Connection": "keep-alive",
         }
-        __url = "https://api.gofile.io/accounts"
         try:
-            __res = session.post(__url, headers=headers).json()
-            if __res["status"] != "ok":
-                raise DirectDownloadLinkException("ERROR: Failed to get token.")
-            return __res["data"]["token"]
+            response = session.post(
+                "https://api.gofile.io/accounts", headers=headers, timeout=20
+            )
+            payload = response.json()
+            if payload.get("status") != "ok" or not payload.get("data", {}).get("token"):
+                raise DirectDownloadLinkException(
+                    f"ERROR: GoFile account token request failed ({payload.get('status', 'invalid response')})"
+                )
+            return payload["data"]["token"]
+        except DirectDownloadLinkException:
+            raise
         except Exception as e:
-            raise e
+            raise DirectDownloadLinkException(
+                f"ERROR: Could not get GoFile token ({e.__class__.__name__})"
+            )
 
-    def __fetch_links(session, _id, folderPath=""):
-        _url = f"https://api.gofile.io/contents/{_id}?wt=4fd6sg89d7s6&cache=true"
+    details = {"contents": [], "title": "", "total_size": 0}
+    with Session() as session:
+        token = __get_token(session)
+        details["header"] = f"Cookie: accountToken={token}"
+        time_slot = int(time()) // 14400
+        raw = f"{user_agent}::en-US::{token}::{time_slot}::{_gofile_salt()}"
+        website_token = sha256(raw.encode()).hexdigest()
         headers = {
             "User-Agent": user_agent,
             "Accept-Encoding": "gzip, deflate, br",
             "Accept": "*/*",
             "Connection": "keep-alive",
-            "Authorization": "Bearer" + " " + token,
+            "Authorization": f"Bearer {token}",
+            "X-Website-Token": website_token,
+            "X-BL": "en-US",
         }
-        if _password:
-            _url += f"&password={_password}"
-        try:
-            _json = session.get(_url, headers=headers).json()
-        except Exception as e:
-            raise DirectDownloadLinkException(f"ERROR: {e.__class__.__name__}")
-        if _json["status"] in "error-passwordRequired":
-            raise DirectDownloadLinkException(
-                f"ERROR:\n{PASSWORD_ERROR_MESSAGE.format(url)}"
-            )
-        if _json["status"] in "error-passwordWrong":
-            raise DirectDownloadLinkException("ERROR: This password is wrong !")
-        if _json["status"] in "error-notFound":
-            raise DirectDownloadLinkException(
-                "ERROR: File not found on gofile's server"
-            )
-        if _json["status"] in "error-notPublic":
-            raise DirectDownloadLinkException("ERROR: This folder is not public")
 
-        data = _json["data"]
+        def __add_file(node, folder_path):
+            if not node.get("link") or not node.get("name"):
+                raise DirectDownloadLinkException(
+                    "ERROR: GoFile returned a file entry without a download link"
+                )
+            item = {
+                "path": path.join(folder_path or details["title"]),
+                "filename": node["name"],
+                "url": node["link"],
+            }
+            size = node.get("size", 0)
+            if isinstance(size, str) and size.isdigit():
+                size = int(size)
+            if isinstance(size, (int, float)):
+                details["total_size"] += size
+            details["contents"].append(item)
 
-        if not details["title"]:
-            details["title"] = data["name"] if data["type"] == "folder" else _id
-
-        contents = data["children"]
-        for content in contents.values():
-            if content["type"] == "folder":
-                if not content["public"]:
-                    continue
-                if not folderPath:
-                    newFolderPath = path.join(details["title"], content["name"])
-                else:
-                    newFolderPath = path.join(folderPath, content["name"])
-                __fetch_links(session, content["id"], newFolderPath)
-            else:
-                if not folderPath:
-                    folderPath = details["title"]
-                item = {
-                    "path": path.join(folderPath),
-                    "filename": content["name"],
-                    "url": content["link"],
+        def __fetch_links(content_id, folder_path=""):
+            # GoFile's current web API expects the listing pagination/sort
+            # parameters as well as the dynamically generated website token.
+            params = {
+                "contentFilter": "",
+                "page": 1,
+                "pageSize": 1000,
+                "sortField": "name",
+                "sortDirection": 1,
+                "wt": website_token,
+                "cache": "true",
+            }
+            if password_hash:
+                params["password"] = password_hash
+            try:
+                response = session.get(
+                    f"https://api.gofile.io/contents/{content_id}",
+                    params=params,
+                    headers=headers,
+                    timeout=30,
+                )
+                response.raise_for_status()
+                payload = response.json()
+            except Exception as e:
+                raise DirectDownloadLinkException(
+                    f"ERROR: Could not read GoFile contents ({e.__class__.__name__})"
+                )
+            status = payload.get("status")
+            if status != "ok":
+                errors = {
+                    "error-passwordRequired": PASSWORD_ERROR_MESSAGE.format(url),
+                    "error-passwordWrong": "This GoFile password is incorrect.",
+                    "error-notFound": "File not found on GoFile.",
+                    "error-notPublic": "This GoFile folder is not public.",
+                    "error-notPremium": "GoFile rejected the API request (account/API access).",
                 }
-                if "size" in content:
-                    size = content["size"]
-                    if isinstance(size, str) and size.isdigit():
-                        size = float(size)
-                    details["total_size"] += size
-                details["contents"].append(item)
+                raise DirectDownloadLinkException(
+                    f"ERROR: {errors.get(status, f'GoFile API returned {status or "an invalid response"}')}"
+                )
 
-    details = {"contents": [], "title": "", "total_size": 0}
-    with Session() as session:
-        try:
-            token = __get_token(session)
-        except Exception as e:
-            raise DirectDownloadLinkException(f"ERROR: {e.__class__.__name__}")
-        details["header"] = f"Cookie: accountToken={token}"
-        try:
-            __fetch_links(session, _id)
-        except Exception as e:
-            raise DirectDownloadLinkException(e)
+            data = payload.get("data") or {}
+            if not details["title"]:
+                details["title"] = data.get("name") or content_id
 
+            children = data.get("children") or data.get("childs")
+            # A shared single file has no children object; its own link is the file.
+            if data.get("type") == "file":
+                __add_file(data, folder_path)
+                return
+            if not isinstance(children, dict) or not children:
+                raise DirectDownloadLinkException(
+                    "ERROR: GoFile API returned no file entries. "
+                    f"Share type={data.get('type', 'missing')}; "
+                    f"status={status}. Check GoFile access or API response."
+                )
+
+            for child in children.values():
+                if child.get("type") == "folder":
+                    if child.get("public", True):
+                        base = folder_path or details["title"]
+                        __fetch_links(
+                            child["id"], path.join(base, child.get("name", "Folder"))
+                        )
+                elif child.get("type") == "file":
+                    __add_file(child, folder_path)
+
+        __fetch_links(_id)
+
+    if not details["contents"]:
+        raise DirectDownloadLinkException(
+            "ERROR: GoFile share contained no downloadable files."
+        )
     if len(details["contents"]) == 1:
         return (details["contents"][0]["url"], details["header"])
     return details
